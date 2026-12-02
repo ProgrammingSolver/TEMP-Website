@@ -11,4 +11,4 @@ sqlalchemy
 werkzeug
 click
 gunicorn
-psycopg2-binary
+psycopg2-binary>=2.9.11
