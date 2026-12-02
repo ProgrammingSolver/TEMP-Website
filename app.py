@@ -54,7 +54,7 @@ STAFF_CONFIG_ID = "main"
 SEASON_LABEL_PATTERN = re.compile(r"^\d{4}-\d{4}$")
 STAFF_UPLOAD_DIR = os.getenv(
     "STAFF_UPLOAD_DIR",
-    os.path.join(SITE_DIR, "uploads", "staff")
+    os.path.join("/tmp", "staff")
 )
 STAFF_IMAGE_SIZE = (200, 200)
 STAFF_IMAGE_FIELDS = {
