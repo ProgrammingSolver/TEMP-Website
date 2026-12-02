@@ -348,6 +348,29 @@ function setupJoinForm() {
   });
 }
 
+
+async function loadSiteContent() {
+  const escapeHtml = value => String(value || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  try {
+    const [staffRes, alumniRes, newsRes, settingsRes] = await Promise.all([fetch("/api/staff-profiles"), fetch("/api/alumni"), fetch("/api/news"), fetch("/api/site-settings")]);
+    const [staffData, alumniData, newsData, settings] = await Promise.all([staffRes.json(), alumniRes.json(), newsRes.json(), settingsRes.json()]);
+    const profiles = staffData.profiles || [];
+    const roster = document.getElementById("rosterList");
+    const staff = document.getElementById("staffList");
+    const card = p => `<div class="col-md-4"><div class="coach-card">${p.ImageURL ? `<div class="coach-photo"><img src="${escapeHtml(p.ImageURL)}" alt="${escapeHtml(p.Name)}" width="200" height="200" loading="lazy"></div>` : `<div class="coach-photo">MSU</div>`}<div><span>${escapeHtml((p.Role || "player").toUpperCase())}</span><h3>${escapeHtml(p.Name)}</h3><p>${escapeHtml(p.Position || "")}</p>${p.Email ? `<a href="mailto:${escapeHtml(p.Email)}">Contact</a>` : ""}</div></div></div>`;
+    if (staff) staff.innerHTML = profiles.filter(x => ["president","coach","captain"].includes(x.Role)).map(card).join("") || "<p class='text-muted'>Leadership profiles will appear here.</p>";
+    if (roster) roster.innerHTML = profiles.filter(x => x.Role === "player").map(card).join("") || "<p class='text-muted'>Player profiles will appear here.</p>";
+    const alumni = document.getElementById("alumniList");
+    if (alumni) alumni.innerHTML = (alumniData.alumni || []).map(x => `<div class="col-md-4"><div class="coach-card">${x.ImageURL ? `<div class="coach-photo"><img src="${escapeHtml(x.ImageURL)}" alt="${escapeHtml(x.Name)}" width="200" height="200" loading="lazy"></div>` : ""}<div><h3>${escapeHtml(x.Name)}</h3><span>${escapeHtml(x.GraduationYear)} ${escapeHtml(x.Position)}</span><p>${escapeHtml(x.Bio)}</p></div></div></div>`).join("") || "<p class='text-muted'>Alumni profiles will appear here.</p>";
+    const news = document.getElementById("newsList");
+    if (news) news.innerHTML = (newsData.articles || []).map(x => `<div class="col-md-6"><article class="featured-news">${x.ImageURL ? `<img class="news-image" src="${escapeHtml(x.ImageURL)}" alt="${escapeHtml(x.Title)}" loading="lazy">` : ""}<div class="news-content"><span class="news-date">${x.CreatedAt ? new Date(x.CreatedAt).toLocaleDateString() : "CLUB NEWS"}</span><h3>${escapeHtml(x.Title)}</h3><p>${escapeHtml(x.Summary || x.Body)}</p></div></article></div>`).join("") || "<p class='text-muted'>No news articles have been posted yet.</p>";
+    const logo = document.getElementById("siteLogo");
+    if (logo && settings.logo_url) logo.innerHTML = `<img src="${escapeHtml(settings.logo_url)}" alt="MSU Rugby logo" style="max-height:64px;max-width:100%;object-fit:contain">`;
+    const instagram = document.getElementById("instagramLink");
+    if (instagram && settings.instagram_url) instagram.href = settings.instagram_url;
+  } catch (error) { console.error("Unable to load site content", error); }
+}
+
 function setCurrentYear() {
   const year = document.getElementById("currentYear");
   if (year) year.textContent = new Date().getFullYear();
@@ -361,4 +384,5 @@ document.addEventListener("DOMContentLoaded", () => {
   loadSchedule();
   loadStaff();
   loadSeasonRecords();
+  loadSiteContent();
 });

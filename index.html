@@ -61,9 +61,7 @@
 
     <a class="navbar-brand" href="#home">
 
-      <div class="logo-placeholder">
-        LOGO
-      </div>
+      <div class="logo-placeholder" id="siteLogo">LOGO</div>
 
       <div class="brand-text">
         <span>MSU RUGBY CLUB</span>
@@ -128,9 +126,8 @@
             </li>
 
             <li>
-              <a class="dropdown-item" href="#history">
-                History
-              </a>
+              <a class="dropdown-item" href="#history">History</a>
+              <a class="dropdown-item" href="#alumni">Alumni</a>
             </li>
 
           </ul>
@@ -261,19 +258,7 @@
     <div class="section-header">
       <div><span class="section-kicker">CLUB UPDATES</span><h2>TEAM NEWS</h2></div>
     </div>
-    <div class="row g-4">
-      <div class="col-lg-12">
-        <article class="featured-news">
-          <div class="news-image placeholder-image">ADD A CURRENT TEAM PHOTO</div>
-          <div class="news-content">
-            <span class="news-date">NEWS & ANNOUNCEMENTS</span>
-            <h3>FOLLOW MSU RUGBY CLUB</h3>
-            <p>Check back here for match reports, practice announcements, club events, and other updates from the Montclair State University Men's Rugby Club.</p>
-            <a href="#contact">CONTACT THE CLUB →</a>
-          </div>
-        </article>
-      </div>
-    </div>
+    <div id="newsList" class="row g-4"><p class="text-muted">No news articles have been posted yet.</p></div>
   </div>
 </section>
 
@@ -632,7 +617,7 @@
           <div class="player-info">
             <span>PLAYER ROSTER</span>
             <h3>ROSTER UPDATES COMING SOON</h3>
-            <p>Player names, positions, photos, and class years can be added here once the current roster is confirmed.</p>
+            <p>Current player profiles and team leadership are maintained by club administrators.</p><div id="rosterList" class="row g-4"></div>
           </div>
         </div>
       </div>
@@ -640,6 +625,9 @@
   </div>
 </section>
 
+
+<!-- ALUMNI -->
+<section id="alumni" class="section py-5"><div class="container"><div class="section-header"><div><span class="section-kicker">FORMER PLAYERS</span><h2>ALUMNI</h2></div></div><div id="alumniList" class="row g-4"><p class="text-muted">Alumni profiles will appear here.</p></div></div></section>
 
 <!-- COACHES -->
 <section id="coaches" class="coaches-section">
@@ -689,8 +677,8 @@
     </div>
     <div class="row g-4">
       <div class="col-md-6">
-        <a href="mailto:montclairmcrugby@gmail.com" class="social-card instagram-card">
-          <div><span>GET IN TOUCH</span><h3>EMAIL MSU RUGBY</h3><p>Ask about joining, practices, upcoming matches, and club information.</p></div>
+        <a id="instagramLink" href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="social-card instagram-card">
+          <div><span>FOLLOW THE TEAM</span><h3>INSTAGRAM</h3><p>Follow MSU Rugby for team photos, updates, and announcements.</p></div>
           <strong>→</strong>
         </a>
       </div>

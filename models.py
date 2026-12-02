@@ -154,3 +154,42 @@ class SeasonRecord(db.Model):
     Wins = db.Column(db.Integer, nullable=False, default=0)
     Losses = db.Column(db.Integer, nullable=False, default=0)
     CreatedAt = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+class StaffProfile(db.Model):
+    __tablename__ = "staff_profile"
+    ProfileID = db.Column("ProfileID", db.Text, primary_key=True)
+    Name = db.Column(db.String(100), nullable=False)
+    Role = db.Column(db.String(30), nullable=False, index=True)
+    Email = db.Column(db.String(254))
+    Position = db.Column(db.String(100))
+    ImageURL = db.Column(db.String(500))
+    SortOrder = db.Column(db.Integer, nullable=False, default=0)
+    CreatedAt = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class AlumniProfile(db.Model):
+    __tablename__ = "alumni_profile"
+    AlumniID = db.Column("AlumniID", db.Text, primary_key=True)
+    Name = db.Column(db.String(100), nullable=False)
+    GraduationYear = db.Column(db.String(10))
+    Position = db.Column(db.String(100))
+    Bio = db.Column(db.String(1000))
+    ImageURL = db.Column(db.String(500))
+    CreatedAt = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class NewsArticle(db.Model):
+    __tablename__ = "news_article"
+    ArticleID = db.Column("ArticleID", db.Text, primary_key=True)
+    Title = db.Column(db.String(160), nullable=False)
+    Summary = db.Column(db.String(500))
+    Body = db.Column(db.Text)
+    ImageURL = db.Column(db.String(500))
+    Published = db.Column(db.Boolean, nullable=False, default=True)
+    CreatedAt = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class SiteSetting(db.Model):
+    __tablename__ = "site_setting"
+    SettingKey = db.Column("SettingKey", db.String(80), primary_key=True)
+    SettingValue = db.Column("SettingValue", db.String(500))
