@@ -10,3 +10,5 @@ Pillow>=10.0
 sqlalchemy
 werkzeug
 click
+gunicorn
+psycopg2-binary
