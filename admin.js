@@ -754,22 +754,148 @@ document.getElementById("nextPage").addEventListener("click", () => loadSubmissi
 
 
 /* SITE CONTENT MANAGEMENT */
-async function refreshManagedLists() {
-  const [profiles, alumni, news, settings] = await Promise.all([api("/api/admin/staff-profiles"), api("/api/admin/alumni"), api("/api/admin/news"), api("/api/admin/site-settings")]);
-  const renderRows = (items, key, label) => items.map(item => `<div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2"><span>${label(item)}</span><button class="btn btn-sm btn-outline-danger" data-delete="${key}" data-id="${item[key]}">Delete</button></div>`).join("") || "<p class='text-muted'>No entries yet.</p>";
-  document.getElementById("profilesAdminList").innerHTML = renderRows(profiles.profiles || [], "ProfileID", x => `${escapeAdmin(x.Name)} · ${escapeAdmin(x.Role)}${x.Position ? " · " + escapeAdmin(x.Position) : ""}`);
-  document.getElementById("alumniAdminList").innerHTML = renderRows(alumni.alumni || [], "AlumniID", x => `${escapeAdmin(x.Name)} · ${escapeAdmin(x.GraduationYear)}`);
-  document.getElementById("newsAdminList").innerHTML = renderRows(news.articles || [], "ArticleID", x => `${escapeAdmin(x.Title)} · ${x.Published ? "Published" : "Draft"}`);
-  document.getElementById("logoUrl").value = settings.logo_url || "";
-  document.getElementById("instagramUrl").value = settings.instagram_url || "";
+
+function byId(id) {
+  return document.getElementById(id);
 }
-function escapeAdmin(value) { const el = document.createElement("span"); el.textContent = value || ""; return el.innerHTML; }
-async function deleteManaged(type, id) { if (!confirm("Delete this item?")) return; await api(`/api/admin/${type}/${encodeURIComponent(id)}`, {method:"DELETE"}); await refreshManagedLists(); }
-document.getElementById("profileForm").addEventListener("submit", async e => { e.preventDefault(); try { await api("/api/admin/staff-profiles", {method:"POST", body:JSON.stringify({Name:profileName.value,Role:profileRole.value,Position:profilePosition.value,Email:profileEmail.value,ImageURL:profileImage.value,SortOrder:profileOrder.value})}); e.target.reset(); profileOrder.value="0"; await refreshManagedLists(); } catch(err) { alert(err.message); } });
-document.getElementById("alumniForm").addEventListener("submit", async e => { e.preventDefault(); try { await api("/api/admin/alumni", {method:"POST",body:JSON.stringify({Name:alumniName.value,GraduationYear:alumniYear.value,Position:alumniPosition.value,ImageURL:alumniImage.value,Bio:alumniBio.value})}); e.target.reset(); await refreshManagedLists(); } catch(err) { alert(err.message); } });
-document.getElementById("newsForm").addEventListener("submit", async e => { e.preventDefault(); try { await api("/api/admin/news", {method:"POST",body:JSON.stringify({Title:newsTitle.value,Summary:newsSummary.value,Body:newsBody.value,ImageURL:newsImage.value,Published:newsPublished.checked})}); e.target.reset(); newsPublished.checked=true; await refreshManagedLists(); } catch(err) { alert(err.message); } });
-document.getElementById("settingsForm").addEventListener("submit", async e => { e.preventDefault(); const box=document.getElementById("settingsMessage"); try { await api("/api/admin/site-settings", {method:"PUT",body:JSON.stringify({logo_url:logoUrl.value,instagram_url:instagramUrl.value})}); box.textContent="Settings saved."; box.className="text-success mt-3"; } catch(err) { box.textContent=err.message; box.className="text-danger mt-3"; } });
-document.addEventListener("click", async e => { const button=e.target.closest("button[data-delete]"); if (!button) return; try { const type={ProfileID:"staff-profiles",AlumniID:"alumni",ArticleID:"news"}[button.dataset.delete]; await deleteManaged(type,button.dataset.id); } catch(err) { alert(err.message); } });
+
+function renderManagedRows(items, key, label) {
+  if (!items.length) return '<p class="text-muted mb-0">No entries yet.</p>';
+  return items.map(item => `
+    <div class="d-flex justify-content-between align-items-center gap-3 border rounded p-2 mb-2">
+      <span>${label(item)}</span>
+      <button class="btn btn-sm btn-outline-danger flex-shrink-0" type="button"
+        data-delete="${key}" data-id="${escapeAdmin(item[key])}">Delete</button>
+    </div>`).join('');
+}
+
+function showManagedError(targetId, error) {
+  const target = byId(targetId);
+  if (!target) return;
+  target.textContent = error?.message || 'Unable to load this section.';
+  target.classList.remove('d-none');
+}
+
+function clearManagedError(targetId) {
+  const target = byId(targetId);
+  if (!target) return;
+  target.textContent = '';
+  target.classList.add('d-none');
+}
+
+async function loadManagedSection(path, listId, errorId, collectionName, key, label) {
+  clearManagedError(errorId);
+  try {
+    const data = await api(path);
+    const items = Array.isArray(data[collectionName]) ? data[collectionName] : [];
+    byId(listId).innerHTML = renderManagedRows(items, key, label);
+    return data;
+  } catch (error) {
+    byId(listId).innerHTML = '';
+    showManagedError(errorId, error);
+    throw error;
+  }
+}
+
+async function refreshManagedLists() {
+  const results = await Promise.allSettled([
+    loadManagedSection('/api/admin/staff-profiles', 'profilesAdminList', 'profilesAdminError', 'profiles', 'ProfileID', item => `${escapeAdmin(item.Name)} · ${escapeAdmin(item.Role)}${item.Position ? ' · ' + escapeAdmin(item.Position) : ''}`),
+    loadManagedSection('/api/admin/alumni', 'alumniAdminList', 'alumniAdminError', 'alumni', 'AlumniID', item => `${escapeAdmin(item.Name)} · ${escapeAdmin(item.GraduationYear)}`),
+    loadManagedSection('/api/admin/news', 'newsAdminList', 'newsAdminError', 'articles', 'ArticleID', item => `${escapeAdmin(item.Title)} · ${item.Published ? 'Published' : 'Draft'}`),
+    api('/api/admin/site-settings')
+  ]);
+
+  const settings = results[3];
+  if (settings.status === 'fulfilled') {
+    byId('logoUrl').value = settings.value.logo_url || '';
+    byId('instagramUrl').value = settings.value.instagram_url || '';
+    clearManagedError('settingsError');
+  } else {
+    showManagedError('settingsError', settings.reason);
+  }
+
+  if (results.some(result => result.status === 'rejected' && result.reason?.status === 401)) showLogin();
+}
+
+function escapeAdmin(value) {
+  const element = document.createElement('span');
+  element.textContent = value == null ? '' : String(value);
+  return element.innerHTML;
+}
+
+async function deleteManaged(type, id) {
+  if (!confirm('Delete this item? This cannot be undone.')) return;
+  await api(`/api/admin/${type}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await refreshManagedLists();
+}
+
+byId('profileForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  clearManagedError('profilesAdminError');
+  try {
+    await api('/api/admin/staff-profiles', { method: 'POST', body: JSON.stringify({
+      Name: byId('profileName').value, Role: byId('profileRole').value,
+      Position: byId('profilePosition').value, Email: byId('profileEmail').value,
+      ImageURL: byId('profileImage').value, SortOrder: byId('profileOrder').value
+    }) });
+    event.target.reset();
+    byId('profileOrder').value = '0';
+    await refreshManagedLists();
+  } catch (error) { showManagedError('profilesAdminError', error); }
+});
+
+byId('alumniForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  clearManagedError('alumniAdminError');
+  try {
+    await api('/api/admin/alumni', { method: 'POST', body: JSON.stringify({
+      Name: byId('alumniName').value, GraduationYear: byId('alumniYear').value,
+      Position: byId('alumniPosition').value, ImageURL: byId('alumniImage').value,
+      Bio: byId('alumniBio').value
+    }) });
+    event.target.reset();
+    await refreshManagedLists();
+  } catch (error) { showManagedError('alumniAdminError', error); }
+});
+
+byId('newsForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  clearManagedError('newsAdminError');
+  try {
+    await api('/api/admin/news', { method: 'POST', body: JSON.stringify({
+      Title: byId('newsTitle').value, Summary: byId('newsSummary').value,
+      Body: byId('newsBody').value, ImageURL: byId('newsImage').value,
+      Published: byId('newsPublished').checked
+    }) });
+    event.target.reset();
+    byId('newsPublished').checked = true;
+    await refreshManagedLists();
+  } catch (error) { showManagedError('newsAdminError', error); }
+});
+
+byId('settingsForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const box = byId('settingsMessage');
+  try {
+    await api('/api/admin/site-settings', { method: 'PUT', body: JSON.stringify({
+      logo_url: byId('logoUrl').value, instagram_url: byId('instagramUrl').value
+    }) });
+    box.textContent = 'Settings saved.';
+    box.className = 'text-success mt-3';
+  } catch (error) {
+    box.textContent = error.message;
+    box.className = 'text-danger mt-3';
+  }
+});
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-delete]');
+  if (!button) return;
+  const type = { ProfileID: 'staff-profiles', AlumniID: 'alumni', ArticleID: 'news' }[button.dataset.delete];
+  if (!type) return;
+  try { await deleteManaged(type, button.dataset.id); }
+  catch (error) { alert(error.message); }
+});
 
 /*INITIALIZE*/
 

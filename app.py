@@ -45,7 +45,16 @@ EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 MIN_ADMIN_PASSWORD_LENGTH = 10
 
 # Routes under /api/ that do not require the X-API-Key header.
-PUBLIC_API_PATHS = {"/api/recruitment", "/api/events", "/api/staff", "/api/season-records"}
+PUBLIC_API_PATHS = {
+    "/api/recruitment",
+    "/api/events",
+    "/api/staff",
+    "/api/season-records",
+    "/api/staff-profiles",
+    "/api/alumni",
+    "/api/news",
+    "/api/site-settings",
+}
 SESSION_API_PREFIX = "/api/admin/"
 
 EVENT_TYPE_CHOICES = {"game", "practice"}
@@ -349,7 +358,8 @@ def configure_extensions(app):
                 "'self'",
                 "data:",
                 "https://images.unsplash.com",
-                "https://*.unsplash.com"
+                "https://*.unsplash.com",
+                "https:"
             ],
             "font-src": [
                 "'self'",
@@ -456,7 +466,9 @@ def register_health_route(app, limiter):
 def register_site_routes(app):
     @app.route("/", methods=["GET"])
     def home_page():
-        return render_template("index.html")
+        response = app.make_response(render_template("index.html"))
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        return response
 
     @app.route("/admin", methods=["GET"])
     def admin_page():

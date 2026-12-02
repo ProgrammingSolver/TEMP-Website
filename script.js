@@ -350,25 +350,114 @@ function setupJoinForm() {
 
 
 async function loadSiteContent() {
-  const escapeHtml = value => String(value || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  try {
-    const [staffRes, alumniRes, newsRes, settingsRes] = await Promise.all([fetch("/api/staff-profiles"), fetch("/api/alumni"), fetch("/api/news"), fetch("/api/site-settings")]);
-    const [staffData, alumniData, newsData, settings] = await Promise.all([staffRes.json(), alumniRes.json(), newsRes.json(), settingsRes.json()]);
-    const profiles = staffData.profiles || [];
-    const roster = document.getElementById("rosterList");
-    const staff = document.getElementById("staffList");
-    const card = p => `<div class="col-md-4"><div class="coach-card">${p.ImageURL ? `<div class="coach-photo"><img src="${escapeHtml(p.ImageURL)}" alt="${escapeHtml(p.Name)}" width="200" height="200" loading="lazy"></div>` : `<div class="coach-photo">MSU</div>`}<div><span>${escapeHtml((p.Role || "player").toUpperCase())}</span><h3>${escapeHtml(p.Name)}</h3><p>${escapeHtml(p.Position || "")}</p>${p.Email ? `<a href="mailto:${escapeHtml(p.Email)}">Contact</a>` : ""}</div></div></div>`;
-    if (staff) staff.innerHTML = profiles.filter(x => ["president","coach","captain"].includes(x.Role)).map(card).join("") || "<p class='text-muted'>Leadership profiles will appear here.</p>";
-    if (roster) roster.innerHTML = profiles.filter(x => x.Role === "player").map(card).join("") || "<p class='text-muted'>Player profiles will appear here.</p>";
-    const alumni = document.getElementById("alumniList");
-    if (alumni) alumni.innerHTML = (alumniData.alumni || []).map(x => `<div class="col-md-4"><div class="coach-card">${x.ImageURL ? `<div class="coach-photo"><img src="${escapeHtml(x.ImageURL)}" alt="${escapeHtml(x.Name)}" width="200" height="200" loading="lazy"></div>` : ""}<div><h3>${escapeHtml(x.Name)}</h3><span>${escapeHtml(x.GraduationYear)} ${escapeHtml(x.Position)}</span><p>${escapeHtml(x.Bio)}</p></div></div></div>`).join("") || "<p class='text-muted'>Alumni profiles will appear here.</p>";
-    const news = document.getElementById("newsList");
-    if (news) news.innerHTML = (newsData.articles || []).map(x => `<div class="col-md-6"><article class="featured-news">${x.ImageURL ? `<img class="news-image" src="${escapeHtml(x.ImageURL)}" alt="${escapeHtml(x.Title)}" loading="lazy">` : ""}<div class="news-content"><span class="news-date">${x.CreatedAt ? new Date(x.CreatedAt).toLocaleDateString() : "CLUB NEWS"}</span><h3>${escapeHtml(x.Title)}</h3><p>${escapeHtml(x.Summary || x.Body)}</p></div></article></div>`).join("") || "<p class='text-muted'>No news articles have been posted yet.</p>";
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+
+  const safeHttpsUrl = value => {
+    if (!value) return "";
+    try {
+      const url = new URL(String(value).trim(), window.location.origin);
+      if (url.protocol !== "https:" && !(url.protocol === "http:" && url.origin === window.location.origin)) return "";
+      return url.href;
+    } catch {
+      return "";
+    }
+  };
+
+  const loadJson = async path => {
+    const response = await fetch(path, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `Request failed (${response.status})`);
+    }
+    return data;
+  };
+
+  const [staffResult, alumniResult, newsResult, settingsResult] = await Promise.allSettled([
+    loadJson("/api/staff-profiles"),
+    loadJson("/api/alumni"),
+    loadJson("/api/news"),
+    loadJson("/api/site-settings")
+  ]);
+
+  const card = profile => {
+    const imageUrl = safeHttpsUrl(profile.ImageURL);
+    return `<div class="col-md-4"><div class="coach-card">${imageUrl
+      ? `<div class="coach-photo"><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(profile.Name)}" width="200" height="200" loading="lazy"></div>`
+      : `<div class="coach-photo">MSU</div>`
+    }<div><span>${escapeHtml((profile.Role || "player").toUpperCase())}</span><h3>${escapeHtml(profile.Name)}</h3><p>${escapeHtml(profile.Position || "")}</p>${profile.Email
+      ? `<a href="mailto:${escapeHtml(profile.Email)}">Contact</a>` : ""
+    }</div></div></div>`;
+  };
+
+  const staff = document.getElementById("staffList");
+  const roster = document.getElementById("rosterList");
+  if (staffResult.status === "fulfilled") {
+    const profiles = staffResult.value.profiles || [];
+    if (staff) {
+      staff.innerHTML = profiles
+        .filter(profile => ["president", "coach", "captain"].includes(profile.Role))
+        .map(card).join("") || "<p class='text-muted'>Leadership profiles will appear here.</p>";
+    }
+    if (roster) {
+      roster.innerHTML = profiles
+        .filter(profile => profile.Role === "player")
+        .map(card).join("") || "<p class='text-muted'>Player profiles will appear here.</p>";
+    }
+  } else {
+    console.error("Unable to load staff profiles:", staffResult.reason);
+    if (staff) staff.innerHTML = "<p class='text-muted'>Leadership profiles are temporarily unavailable.</p>";
+    if (roster) roster.innerHTML = "<p class='text-muted'>Player profiles are temporarily unavailable.</p>";
+  }
+
+  const alumni = document.getElementById("alumniList");
+  if (alumniResult.status === "fulfilled" && alumni) {
+    alumni.innerHTML = (alumniResult.value.alumni || []).map(profile => {
+      const imageUrl = safeHttpsUrl(profile.ImageURL);
+      return `<div class="col-md-4"><div class="coach-card">${imageUrl
+        ? `<div class="coach-photo"><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(profile.Name)}" width="200" height="200" loading="lazy"></div>` : ""
+      }<div><h3>${escapeHtml(profile.Name)}</h3><span>${escapeHtml(profile.GraduationYear)} ${escapeHtml(profile.Position)}</span><p>${escapeHtml(profile.Bio)}</p></div></div></div>`;
+    }).join("") || "<p class='text-muted'>Alumni profiles will appear here.</p>";
+  } else if (alumni) {
+    console.error("Unable to load alumni profiles:", alumniResult.reason);
+    alumni.innerHTML = "<p class='text-muted'>Alumni profiles are temporarily unavailable.</p>";
+  }
+
+  const news = document.getElementById("newsList");
+  if (newsResult.status === "fulfilled" && news) {
+    news.innerHTML = (newsResult.value.articles || []).map(article => {
+      const imageUrl = safeHttpsUrl(article.ImageURL);
+      const dateLabel = article.CreatedAt
+        ? new Date(article.CreatedAt).toLocaleDateString()
+        : "CLUB NEWS";
+      return `<div class="col-md-6"><article class="featured-news">${imageUrl
+        ? `<img class="news-image" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(article.Title)}" loading="lazy">` : ""
+      }<div class="news-content"><span class="news-date">${escapeHtml(dateLabel)}</span><h3>${escapeHtml(article.Title)}</h3><p>${escapeHtml(article.Summary || article.Body)}</p></div></article></div>`;
+    }).join("") || "<p class='text-muted'>No news articles have been posted yet.</p>";
+  } else if (news) {
+    console.error("Unable to load news:", newsResult.reason);
+    news.innerHTML = "<p class='text-muted'>News is temporarily unavailable.</p>";
+  }
+
+  if (settingsResult.status === "fulfilled") {
+    const settings = settingsResult.value;
     const logo = document.getElementById("siteLogo");
-    if (logo && settings.logo_url) logo.innerHTML = `<img src="${escapeHtml(settings.logo_url)}" alt="MSU Rugby logo" style="max-height:64px;max-width:100%;object-fit:contain">`;
+    const logoUrl = safeHttpsUrl(settings.logo_url);
+    if (logo && logoUrl) {
+      logo.innerHTML = `<img src="${escapeHtml(logoUrl)}" alt="MSU Rugby logo" style="max-height:64px;max-width:100%;object-fit:contain">`;
+    }
     const instagram = document.getElementById("instagramLink");
-    if (instagram && settings.instagram_url) instagram.href = settings.instagram_url;
-  } catch (error) { console.error("Unable to load site content", error); }
+    const instagramUrl = safeHttpsUrl(settings.instagram_url);
+    if (instagram && instagramUrl) instagram.href = instagramUrl;
+  } else {
+    console.error("Unable to load site settings:", settingsResult.reason);
+  }
 }
 
 function setCurrentYear() {
@@ -382,7 +471,6 @@ document.addEventListener("DOMContentLoaded", () => {
   setupJoinForm();
   setCurrentYear();
   loadSchedule();
-  loadStaff();
   loadSeasonRecords();
   loadSiteContent();
 });
