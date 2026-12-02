@@ -1301,20 +1301,27 @@ def register_cli_commands(app):
         print(f"Admin account {admin.Email} deleted.")
 
 def ensure_default_admin():
-    """Create a shared local admin account if none exists yet."""
-    existing = db.session.scalar(select(AdminAccount).limit(1))
-    if existing is not None:
+    email = os.getenv("DEFAULT_ADMIN_EMAIL", "").strip().lower()
+    password = os.getenv("DEFAULT_ADMIN_PASSWORD", "")
+
+    if not email or not password:
         return
 
-    email = os.getenv("DEFAULT_ADMIN_EMAIL", "coach@example.com").strip().lower()
-    password = os.getenv("DEFAULT_ADMIN_PASSWORD", "supersecret1")
-    db.session.add(AdminAccount(
-        AdminID=str(uuid.uuid4()),
-        Email=email,
-        PasswordHash=generate_password_hash(password)
-    ))
+    admin = db.session.scalar(
+        select(AdminAccount).where(AdminAccount.Email == email)
+    )
+
+    if admin is None:
+        admin = AdminAccount(
+            AdminID=str(uuid.uuid4()),
+            Email=email,
+            PasswordHash=generate_password_hash(password)
+        )
+        db.session.add(admin)
+    else:
+        admin.PasswordHash = generate_password_hash(password)
+
     db.session.commit()
-    print(f"Default admin created: {email} / {password}")
 
 def ensure_database_ready(app):
     database_url = str(
@@ -1339,8 +1346,7 @@ def ensure_database_ready(app):
 
         os.makedirs(STAFF_UPLOAD_DIR, exist_ok=True)
 
-        if using_sqlite:
-            ensure_default_admin()
+        ensure_default_admin()
 
 def create_app():
     app = Flask(
