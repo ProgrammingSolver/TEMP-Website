@@ -21,7 +21,8 @@ from werkzeug.utils import secure_filename
 
 from models import (
     db, UserDataTable, Major, Player, SportSeason, SportSeasonPlayer,
-    AdminAccount, RecruitmentSubmission, ScheduleEvent, TeamStaff, SeasonRecord
+    AdminAccount, RecruitmentSubmission, ScheduleEvent, TeamStaff, SeasonRecord,
+    StaffProfile, AlumniProfile, NewsArticle, SiteSetting
 )
 
 #security import
@@ -1046,6 +1047,144 @@ def register_public_content_routes(app, limiter):
     def list_public_season_records():
         return jsonify(season_records_summary())
 
+def register_site_content_routes(app, limiter):
+    def admin_required():
+        return current_admin() is not None
+
+    def serialize_profile(item):
+        return {"ProfileID": item.ProfileID, "Name": item.Name, "Role": item.Role, "Email": item.Email or "", "Position": item.Position or "", "ImageURL": item.ImageURL or "", "SortOrder": item.SortOrder}
+
+    def serialize_alumni(item):
+        return {"AlumniID": item.AlumniID, "Name": item.Name, "GraduationYear": item.GraduationYear or "", "Position": item.Position or "", "Bio": item.Bio or "", "ImageURL": item.ImageURL or ""}
+
+    def serialize_article(item):
+        return {"ArticleID": item.ArticleID, "Title": item.Title, "Summary": item.Summary or "", "Body": item.Body or "", "ImageURL": item.ImageURL or "", "Published": item.Published, "CreatedAt": item.CreatedAt.isoformat() if item.CreatedAt else ""}
+
+    def clean_text(data, key, limit, required=False):
+        value = data.get(key, "")
+        if value is None: value = ""
+        if not isinstance(value, str): raise ValueError(f"{key} must be text")
+        value = value.strip()
+        if required and not value: raise ValueError(f"{key} is required")
+        if len(value) > limit: raise ValueError(f"{key} must be {limit} characters or fewer")
+        return value or None
+
+    @app.get("/api/staff-profiles")
+    def public_staff_profiles():
+        items = db.session.scalars(select(StaffProfile).order_by(StaffProfile.SortOrder, StaffProfile.Name)).all()
+        if items:
+            return jsonify({"profiles": [serialize_profile(x) for x in items]})
+        legacy = get_or_create_staff()
+        fallback = []
+        for role, label, email_field, image_field in [("president", "PresidentName", "PresidentEmail", "PresidentImage"), ("coach", "CoachName", "CoachEmail", "CoachImage"), ("captain", "CaptainName", "CaptainEmail", "CaptainImage")]:
+            name = getattr(legacy, label, None)
+            if name: fallback.append({"ProfileID": role, "Name": name, "Role": role, "Email": getattr(legacy, email_field, "") or "", "Position": "", "ImageURL": staff_image_url(getattr(legacy, image_field, None)), "SortOrder": 0})
+        return jsonify({"profiles": fallback})
+
+    @app.route("/api/admin/staff-profiles", methods=["GET", "POST"])
+    def admin_staff_profiles():
+        if not admin_required(): return jsonify({"error": "Unauthorized"}), 401
+        if request.method == "GET":
+            items = db.session.scalars(select(StaffProfile).order_by(StaffProfile.Role, StaffProfile.SortOrder, StaffProfile.Name)).all()
+            return jsonify({"profiles": [serialize_profile(x) for x in items]})
+        data, error = request_object()
+        if error: return error
+        try:
+            name = clean_text(data, "Name", 100, True); role = clean_text(data, "Role", 30, True)
+            if role not in {"president", "coach", "captain", "player"}: raise ValueError("Role must be president, coach, captain, or player")
+            item = StaffProfile(ProfileID=str(uuid.uuid4()), Name=name, Role=role, Email=clean_text(data,"Email",254), Position=clean_text(data,"Position",100), ImageURL=clean_text(data,"ImageURL",500), SortOrder=int(data.get("SortOrder") or 0))
+            db.session.add(item); db.session.commit(); return jsonify(serialize_profile(item)), 201
+        except (ValueError, TypeError) as exc: return jsonify({"error": str(exc)}), 400
+
+    @app.route("/api/admin/staff-profiles/<string:item_id>", methods=["PUT", "DELETE"])
+    def admin_staff_profile_item(item_id):
+        if not admin_required(): return jsonify({"error": "Unauthorized"}), 401
+        item = db.session.get(StaffProfile, item_id)
+        if item is None: return jsonify({"error": "Profile not found"}), 404
+        if request.method == "DELETE": db.session.delete(item); db.session.commit(); return jsonify({"message": "Deleted"})
+        data, error = request_object()
+        if error: return error
+        try:
+            item.Name = clean_text(data,"Name",100,True); item.Role = clean_text(data,"Role",30,True)
+            if item.Role not in {"president", "coach", "captain", "player"}: raise ValueError("Invalid role")
+            item.Email = clean_text(data,"Email",254); item.Position = clean_text(data,"Position",100); item.ImageURL = clean_text(data,"ImageURL",500); item.SortOrder = int(data.get("SortOrder") or 0)
+            db.session.commit(); return jsonify(serialize_profile(item))
+        except (ValueError, TypeError) as exc: return jsonify({"error": str(exc)}), 400
+
+    @app.get("/api/alumni")
+    def public_alumni():
+        items = db.session.scalars(select(AlumniProfile).order_by(AlumniProfile.GraduationYear.desc(), AlumniProfile.Name)).all()
+        return jsonify({"alumni": [serialize_alumni(x) for x in items]})
+
+    @app.route("/api/admin/alumni", methods=["GET", "POST"])
+    def admin_alumni():
+        if not admin_required(): return jsonify({"error": "Unauthorized"}), 401
+        if request.method == "GET": return jsonify({"alumni": [serialize_alumni(x) for x in db.session.scalars(select(AlumniProfile).order_by(AlumniProfile.Name)).all()]})
+        data, error = request_object()
+        if error: return error
+        try:
+            item = AlumniProfile(AlumniID=str(uuid.uuid4()), Name=clean_text(data,"Name",100,True), GraduationYear=clean_text(data,"GraduationYear",10), Position=clean_text(data,"Position",100), Bio=clean_text(data,"Bio",1000), ImageURL=clean_text(data,"ImageURL",500))
+            db.session.add(item); db.session.commit(); return jsonify(serialize_alumni(item)), 201
+        except ValueError as exc: return jsonify({"error": str(exc)}), 400
+
+    @app.route("/api/admin/alumni/<string:item_id>", methods=["PUT", "DELETE"])
+    def admin_alumni_item(item_id):
+        if not admin_required(): return jsonify({"error": "Unauthorized"}), 401
+        item = db.session.get(AlumniProfile,item_id)
+        if item is None: return jsonify({"error":"Alumni profile not found"}),404
+        if request.method == "DELETE": db.session.delete(item); db.session.commit(); return jsonify({"message":"Deleted"})
+        data,error=request_object()
+        if error:return error
+        try:
+            item.Name=clean_text(data,"Name",100,True); item.GraduationYear=clean_text(data,"GraduationYear",10); item.Position=clean_text(data,"Position",100); item.Bio=clean_text(data,"Bio",1000); item.ImageURL=clean_text(data,"ImageURL",500); db.session.commit(); return jsonify(serialize_alumni(item))
+        except ValueError as exc:return jsonify({"error":str(exc)}),400
+
+    @app.get("/api/news")
+    def public_news():
+        items=db.session.scalars(select(NewsArticle).where(NewsArticle.Published.is_(True)).order_by(NewsArticle.CreatedAt.desc())).all()
+        return jsonify({"articles":[serialize_article(x) for x in items]})
+
+    @app.route("/api/admin/news", methods=["GET", "POST"])
+    def admin_news():
+        if not admin_required():return jsonify({"error":"Unauthorized"}),401
+        if request.method=="GET":return jsonify({"articles":[serialize_article(x) for x in db.session.scalars(select(NewsArticle).order_by(NewsArticle.CreatedAt.desc())).all()]})
+        data,error=request_object()
+        if error:return error
+        try:
+            item=NewsArticle(ArticleID=str(uuid.uuid4()),Title=clean_text(data,"Title",160,True),Summary=clean_text(data,"Summary",500),Body=clean_text(data,"Body",10000),ImageURL=clean_text(data,"ImageURL",500),Published=bool(data.get("Published",True)))
+            db.session.add(item);db.session.commit();return jsonify(serialize_article(item)),201
+        except ValueError as exc:return jsonify({"error":str(exc)}),400
+
+    @app.route("/api/admin/news/<string:item_id>", methods=["PUT", "DELETE"])
+    def admin_news_item(item_id):
+        if not admin_required():return jsonify({"error":"Unauthorized"}),401
+        item=db.session.get(NewsArticle,item_id)
+        if item is None:return jsonify({"error":"Article not found"}),404
+        if request.method=="DELETE":db.session.delete(item);db.session.commit();return jsonify({"message":"Deleted"})
+        data,error=request_object()
+        if error:return error
+        try:
+            item.Title=clean_text(data,"Title",160,True);item.Summary=clean_text(data,"Summary",500);item.Body=clean_text(data,"Body",10000);item.ImageURL=clean_text(data,"ImageURL",500);item.Published=bool(data.get("Published",True));db.session.commit();return jsonify(serialize_article(item))
+        except ValueError as exc:return jsonify({"error":str(exc)}),400
+
+    @app.route("/api/admin/site-settings", methods=["GET", "PUT"])
+    def admin_site_settings():
+        if not admin_required():return jsonify({"error":"Unauthorized"}),401
+        if request.method=="GET":return jsonify({x.SettingKey:x.SettingValue or "" for x in db.session.scalars(select(SiteSetting)).all()})
+        data,error=request_object()
+        if error:return error
+        for key in ("logo_url", "instagram_url"):
+            value=data.get(key, "")
+            if not isinstance(value,str) or len(value)>500:return jsonify({"error":f"Invalid {key}"}),400
+            item=db.session.get(SiteSetting,key)
+            if item is None:item=SiteSetting(SettingKey=key);db.session.add(item)
+            item.SettingValue=value.strip()
+        db.session.commit();return jsonify({x.SettingKey:x.SettingValue or "" for x in db.session.scalars(select(SiteSetting)).all()})
+
+    @app.get("/api/site-settings")
+    def public_site_settings():
+        return jsonify({x.SettingKey:x.SettingValue or "" for x in db.session.scalars(select(SiteSetting)).all()})
+
 def register_user_routes(app, limiter):
     @app.route("/api/users", methods=["GET"])
     @limiter.limit("30 per minute", override_defaults=False)
@@ -1372,6 +1511,7 @@ def create_app():
     register_recruitment_routes(app, limiter)
     register_public_content_routes(app, limiter)
     register_admin_routes(app, limiter)
+    register_site_content_routes(app, limiter)
     register_user_routes(app, limiter)
     register_major_routes(app, limiter)
     register_player_routes(app, limiter)

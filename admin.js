@@ -66,6 +66,7 @@ function showDashboard(email) {
   loadSeasonRecords();
   loadStaff();
   loadSubmissions(1);
+  refreshManagedLists().catch(error => console.error(error));
 }
 
 
@@ -750,6 +751,25 @@ document.getElementById("logoutButton").addEventListener("click", async () => {
 document.getElementById("prevPage").addEventListener("click", () => loadSubmissions(currentPage - 1));
 document.getElementById("nextPage").addEventListener("click", () => loadSubmissions(currentPage + 1));
 
+
+
+/* SITE CONTENT MANAGEMENT */
+async function refreshManagedLists() {
+  const [profiles, alumni, news, settings] = await Promise.all([api("/api/admin/staff-profiles"), api("/api/admin/alumni"), api("/api/admin/news"), api("/api/admin/site-settings")]);
+  const renderRows = (items, key, label) => items.map(item => `<div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2"><span>${label(item)}</span><button class="btn btn-sm btn-outline-danger" data-delete="${key}" data-id="${item[key]}">Delete</button></div>`).join("") || "<p class='text-muted'>No entries yet.</p>";
+  document.getElementById("profilesAdminList").innerHTML = renderRows(profiles.profiles || [], "ProfileID", x => `${escapeAdmin(x.Name)} · ${escapeAdmin(x.Role)}${x.Position ? " · " + escapeAdmin(x.Position) : ""}`);
+  document.getElementById("alumniAdminList").innerHTML = renderRows(alumni.alumni || [], "AlumniID", x => `${escapeAdmin(x.Name)} · ${escapeAdmin(x.GraduationYear)}`);
+  document.getElementById("newsAdminList").innerHTML = renderRows(news.articles || [], "ArticleID", x => `${escapeAdmin(x.Title)} · ${x.Published ? "Published" : "Draft"}`);
+  document.getElementById("logoUrl").value = settings.logo_url || "";
+  document.getElementById("instagramUrl").value = settings.instagram_url || "";
+}
+function escapeAdmin(value) { const el = document.createElement("span"); el.textContent = value || ""; return el.innerHTML; }
+async function deleteManaged(type, id) { if (!confirm("Delete this item?")) return; await api(`/api/admin/${type}/${encodeURIComponent(id)}`, {method:"DELETE"}); await refreshManagedLists(); }
+document.getElementById("profileForm").addEventListener("submit", async e => { e.preventDefault(); try { await api("/api/admin/staff-profiles", {method:"POST", body:JSON.stringify({Name:profileName.value,Role:profileRole.value,Position:profilePosition.value,Email:profileEmail.value,ImageURL:profileImage.value,SortOrder:profileOrder.value})}); e.target.reset(); profileOrder.value="0"; await refreshManagedLists(); } catch(err) { alert(err.message); } });
+document.getElementById("alumniForm").addEventListener("submit", async e => { e.preventDefault(); try { await api("/api/admin/alumni", {method:"POST",body:JSON.stringify({Name:alumniName.value,GraduationYear:alumniYear.value,Position:alumniPosition.value,ImageURL:alumniImage.value,Bio:alumniBio.value})}); e.target.reset(); await refreshManagedLists(); } catch(err) { alert(err.message); } });
+document.getElementById("newsForm").addEventListener("submit", async e => { e.preventDefault(); try { await api("/api/admin/news", {method:"POST",body:JSON.stringify({Title:newsTitle.value,Summary:newsSummary.value,Body:newsBody.value,ImageURL:newsImage.value,Published:newsPublished.checked})}); e.target.reset(); newsPublished.checked=true; await refreshManagedLists(); } catch(err) { alert(err.message); } });
+document.getElementById("settingsForm").addEventListener("submit", async e => { e.preventDefault(); const box=document.getElementById("settingsMessage"); try { await api("/api/admin/site-settings", {method:"PUT",body:JSON.stringify({logo_url:logoUrl.value,instagram_url:instagramUrl.value})}); box.textContent="Settings saved."; box.className="text-success mt-3"; } catch(err) { box.textContent=err.message; box.className="text-danger mt-3"; } });
+document.addEventListener("click", async e => { const button=e.target.closest("button[data-delete]"); if (!button) return; try { const type={ProfileID:"staff-profiles",AlumniID:"alumni",ArticleID:"news"}[button.dataset.delete]; await deleteManaged(type,button.dataset.id); } catch(err) { alert(err.message); } });
 
 /*INITIALIZE*/
 
